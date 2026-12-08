@@ -78,6 +78,7 @@
         <select id="founderBadgeColor"><option value="white">Белый</option><option value="red">Красный</option><option value="orange">Оранжевый</option><option value="yellow">Жёлтый</option><option value="green">Зелёный</option><option value="cyan">Голубой</option><option value="blue">Синий</option><option value="purple">Фиолетовый</option><option value="black">Чёрный</option></select>
       </div>
       <button id="saveProfile">Сохранить профиль</button>
+      <button id="manageMyProfile" class="secondary">Мои значки и роли</button>
       <p class="hint">Фото автоматически уменьшается перед сохранением.</p>
     </section>
     <div class="chat-nav"><button id="globalChatButton">Всемирный чат</button></div>
@@ -96,7 +97,7 @@
       <h2 id="viewName"></h2>
       <div id="viewBadges" class="profile-badges"></div>
       <p id="viewBio"></p>
-      <button id="startPrivateChat">Создать чат</button>
+      <button id="startPrivateChat">Создать личный чат</button>
       <p id="bannedLabel" class="hint hidden">Пользователь заблокирован</p>
       <section id="founderControls" class="founder-controls hidden">
         <div class="control-grid">
@@ -173,8 +174,11 @@
       client.from('user_bans').select('user_id'),
       client.from('app_settings').select('founder_id').limit(1).maybeSingle()
     ]);
-    isFounder=!!f.data; currentRoles=(r.data||[]).map(x=>x.role); bansCache=new Set((b.data||[]).map(x=>x.user_id)); isBanned=bansCache.has(currentUser.id);
-    founderId=settings.data?.founder_id||'b8314458-ee49-480c-a3b8-c5be116dabbb'; roleCache[currentUser.id]=currentRoles; fillBadgeChoices();
+    currentRoles=(r.data||[]).map(x=>x.role); bansCache=new Set((b.data||[]).map(x=>x.user_id)); isBanned=bansCache.has(currentUser.id);
+    founderId=settings.data?.founder_id||'b8314458-ee49-480c-a3b8-c5be116dabbb';
+    // Founder identity from app_settings is a UI fallback; server RPCs remain authoritative.
+    isFounder=!!f.data || currentUser.id===founderId;
+    roleCache[currentUser.id]=currentRoles; fillBadgeChoices();
     $('founderBadgeColor').disabled=!isFounder;
     $('nicknameColor').disabled=!isFounder&&!currentRoles.includes('premium');
     $('nicknameColor').value=currentProfile?.nickname_color||'white'; $('founderBadgeColor').value=currentProfile?.founder_badge_color||'blue'; fillBadgeChoices();
@@ -188,13 +192,16 @@
     ]);
     if(profileRes.data){profiles[selectedProfileId]=profileRes.data;if(selectedProfileId===currentUser.id)currentProfile=profileRes.data;}
     roleCache[selectedProfileId]=(rolesRes.data||[]).map(x=>x.role);
+    if(selectedProfileId===currentUser.id){currentRoles=roleCache[selectedProfileId];fillBadgeChoices();}
     if(banRes.data)bansCache.add(selectedProfileId);else bansCache.delete(selectedProfileId);
     const p=profiles[selectedProfileId]||{};
     $('viewBadges').innerHTML=profileBadge(p,selectedProfileId);
     const banned=bansCache.has(selectedProfileId);
     $('bannedLabel').classList.toggle('hidden',!banned);
     $('startPrivateChat').classList.toggle('hidden',selectedProfileId===currentUser?.id||banned||isBanned);
-    $('founderControls').classList.toggle('hidden',!isFounder||selectedProfileId===founderId);
+    // Основатель может управлять ролями и собственным профилем.
+    $('founderControls').classList.toggle('hidden',!isFounder);
+    $('toggleBan').classList.toggle('hidden',selectedProfileId===currentUser.id);
     $('toggleAdmin').textContent=roleCache[selectedProfileId].includes('admin')?'Снять администратора':'Выдать администратора';
     $('togglePremium').textContent=roleCache[selectedProfileId].includes('premium')?'Снять Premium':'Выдать Premium';
     $('toggleBan').textContent=banned?'Разблокировать':'Заблокировать';
@@ -321,6 +328,7 @@
   }
 
   $('profileToggle').onclick=()=>$('profileEditor').classList.toggle('hidden');
+  $('manageMyProfile').onclick=async()=>{if(!currentUser)return;await openProfile(currentUser.id);};
   $('avatarFile').onchange=async()=>{
     const file=$('avatarFile').files?.[0]; if(!file) return;
     if(!file.type.startsWith('image/')) return say('Выберите файл изображения.');
@@ -389,14 +397,16 @@
     if(!client || !currentUser) return;
     const {data,error}=await client.from('private_chats').select('*')
       .or(`user_1_id.eq.${currentUser.id},user_2_id.eq.${currentUser.id}`).order('created_at',{ascending:false});
-    if(error) { say('Для личных чатов нужно сначала выполнить SQL-настройку в Supabase.'); return; }
+    if(error) { say('Не удалось загрузить личные чаты: '+error.message); return; }
     privateChatCache=data||[];
     const ids=privateChatCache.map(c=>c.user_1_id===currentUser.id?c.user_2_id:c.user_1_id);
     await fetchProfiles(ids); renderPrivateChatList();
+    if(!privateChatCache.length) say('Список личных чатов пуст. Возможно, Supabase скрывает старые чаты правилами доступа (RLS).');
   }
   function renderPrivateChatList() {
     const list=$('privateChatList'); if(!list) return;
     list.innerHTML='';
+    if(!privateChatCache.length){const empty=document.createElement('span');empty.className='hint';empty.textContent='Личных чатов не найдено';list.append(empty);return;}
     privateChatCache.forEach(c=>{
       const id=c.user_1_id===currentUser?.id?c.user_2_id:c.user_1_id;
       const p=profiles[id]||{}; const btn=document.createElement('button');
@@ -418,15 +428,21 @@
     $('message').placeholder='Сообщение для '+(p.username||'пользователя')+'...';
     const first=currentUser.id<userId?currentUser.id:userId;
     const second=currentUser.id<userId?userId:currentUser.id;
-    let {data:chat,error}=await client.from('private_chats').select('*').eq('user_1_id',first).eq('user_2_id',second).maybeSingle();
-    if(error) { say('Не удалось открыть личный чат: '+error.message); return; }
+    // Search both participant orders: older rows may have been stored in reverse order.
+    const pairFilter=`and(user_1_id.eq.${first},user_2_id.eq.${second}),and(user_1_id.eq.${second},user_2_id.eq.${first})`;
+    let {data:chat,error}=await client.from('private_chats').select('*').or(pairFilter).limit(1).maybeSingle();
+    if(error) { say('Не удалось найти личный чат. Возможно, Supabase запрещает просмотр чатов (правила доступа): '+error.message); return; }
     if(!chat) {
       if(isBanned){say('Вы забанены и не можете создавать личные чаты.');return;}
       if(bansCache.has(userId)){say('Пользователь заблокирован. Новый личный чат создать нельзя.');return;}
       const result=await client.from('private_chats').insert({user_1_id:first,user_2_id:second}).select().single();
       if(result.error) {
-        const retry=await client.from('private_chats').select('*').eq('user_1_id',first).eq('user_2_id',second).single();
-        if(retry.error) { say('Не удалось создать чат: '+result.error.message); return; }
+        // A simultaneous create or a uniqueness rule may mean the row already exists.
+        const retry=await client.from('private_chats').select('*').or(pairFilter).limit(1).maybeSingle();
+        if(retry.error || !retry.data) {
+          say('Не удалось создать личный чат: '+result.error.message+' Если ошибка связана с доступом, потребуется исправить правила Supabase.');
+          return;
+        }
         chat=retry.data;
       } else chat=result.data;
     }
@@ -455,8 +471,10 @@
   }
   $('startPrivateChat').onclick=async()=>{
     if(!selectedProfileId || selectedProfileId===currentUser?.id) return;
-    $('profileModal').classList.add('hidden');
-    await openPrivateChat(selectedProfileId);
+    const targetId=selectedProfileId;
+    say('Открываем личный чат...');
+    await openPrivateChat(targetId);
+    if(currentPrivateChatId) $('profileModal').classList.add('hidden');
   };
   $('closeProfile').onclick=()=>$('profileModal').classList.add('hidden');
   $('profileModal').onclick=e=>{if(e.target===$('profileModal')) $('profileModal').classList.add('hidden');};
