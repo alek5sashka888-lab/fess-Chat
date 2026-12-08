@@ -24,7 +24,7 @@
     .profile-card .preview{display:block;margin:0 auto 12px}
     .profile-card h2{text-align:center;margin:0 0 10px;font-size:20px}
     .profile-card p{color:#c3cbe0;white-space:pre-wrap;overflow-wrap:anywhere;text-align:center;margin:0 0 14px}
-    .chat-nav{display:flex;gap:8px;margin:12px 0 6px}.chat-nav button{margin:0}.private-chat-list{display:flex;gap:7px;overflow-x:auto;padding:4px 0 8px}.private-chat-list button{white-space:nowrap;width:auto;flex:0 0 auto;margin:0;padding:9px 12px;background:#30394e;font-size:13px}.private-chat-list button.active{background:#6578ff}.active-chat-title{font-size:14px;font-weight:bold;color:#dce2ff;margin:10px 0}.profile-card #startPrivateChat{margin-top:10px}
+    .chat-nav{display:flex;gap:8px;margin:12px 0 6px}.chat-nav button{margin:0}.private-chat-list{display:flex;gap:7px;overflow-x:auto;padding:4px 0 8px}.private-chat-list button{white-space:nowrap;width:auto;flex:0 0 auto;margin:0;padding:9px 12px;background:#30394e;font-size:13px}.private-chat-list button.active{background:#6578ff}.active-chat-title{font-size:14px;font-weight:bold;color:#dce2ff;margin:10px 0}.profile-card #startPrivateChat{margin-top:10px}.profile-badges{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin:0 0 12px}.verified-mark{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;background:#168cff;color:#fff;font-size:12px;font-weight:900;vertical-align:middle}.founder-controls{margin-top:14px;padding-top:12px;border-top:1px solid #3a4560}.control-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.control-grid button{margin:0;padding:10px 6px;font-size:13px}.ruby-award{margin-top:10px}.ruby-award input{margin:6px 0}.ruby-award button{margin:0}
     .send{display:flex;gap:8px;align-items:center}.send textarea{resize:vertical;min-height:48px;max-height:120px;margin:0}.send button{width:90px;flex-shrink:0;margin:0}
     .row{display:flex;gap:8px}.row>*{flex:1}
     .profile{background:#111725;border:1px solid #30384d;border-radius:13px;padding:12px;margin:10px 0}
@@ -70,8 +70,6 @@
       <input id="profileName" maxlength="30" placeholder="Имя в чате">
       <textarea id="profileBio" maxlength="200" placeholder="Описание профиля (до 200 символов)"></textarea>
       <div class="profile-controls">
-        <label class="hint" for="badgeChoice">Отображаемый значок</label>
-        <select id="badgeChoice"><option value="">Без значка</option><option value="founder">Основатель 📓</option><option value="admin">Администратор 🔴</option><option value="premium">Премиум 💎</option></select>
         <label class="hint" for="nicknameColor">Цвет ника (премиум)</label>
         <select id="nicknameColor"><option value="white">Белый</option><option value="red">Красный</option><option value="orange">Оранжевый</option><option value="yellow">Жёлтый</option><option value="green">Зелёный</option><option value="cyan">Голубой</option><option value="blue">Синий</option><option value="purple">Фиолетовый</option><option value="black">Чёрный</option></select>
         <label class="hint" for="founderBadgeColor">Цвет значка основателя</label>
@@ -84,7 +82,6 @@
     <div id="privateChatList" class="private-chat-list"></div>
     <div id="activeChatTitle" class="active-chat-title">Всемирный чат</div>
     <div id="pinnedBar" class="pinbar hidden"></div>
-    <section id="adminPanel" class="admin-panel hidden"><b>Управление пользователями</b><div id="adminUsers"></div></section>
     <div id="messages" class="messages"></div>
     <div class="send"><textarea id="message" maxlength="2000" placeholder="Напишите сообщение..."></textarea><button id="send">Отправить</button></div>
     <p class="hint">Сообщения видны всем пользователям этого чата.</p>
@@ -94,9 +91,23 @@
     <section class="profile-card">
       <img id="viewAvatar" class="preview" alt="Фото профиля">
       <h2 id="viewName"></h2>
+      <div id="viewBadges" class="profile-badges"></div>
       <p id="viewBio"></p>
       <button id="startPrivateChat">Создать чат</button>
-      <p id="bannedLabel" class="hint hidden">Пользователь забанен</p>
+      <p id="bannedLabel" class="hint hidden">Пользователь заблокирован</p>
+      <section id="founderControls" class="founder-controls hidden">
+        <div class="control-grid">
+          <button id="toggleAdmin" class="secondary">Выдать администратора</button>
+          <button id="togglePremium" class="secondary">Выдать Premium</button>
+          <button id="toggleBan" class="secondary">Заблокировать</button>
+          <button id="toggleVerified" class="secondary">Выдать отметку</button>
+        </div>
+        <div class="ruby-award">
+          <input id="rubyAmount" type="number" min="1" max="10000" step="1" placeholder="Количество рубинов (1–10 000)">
+          <button id="awardRubies" class="secondary" disabled>Начислить рубины</button>
+          <p class="hint">Начисление рубинов подключим после настройки защищённого баланса.</p>
+        </div>
+      </section>
       <button id="closeProfile" class="secondary">Закрыть</button>
     </section>
   </div>
@@ -105,7 +116,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   let client = null, currentUser = null, channel = null, currentProfile = null;
-  let profiles = {}, currentChatUserId = null, selectedProfileId = null, currentPrivateChatId = null, privateMessagesCache = [], privateChatCache = [], pinnedCache = [], currentRoles = [], isFounder = false, isBanned = false, bansCache = new Set();
+  let profiles = {}, roleCache = {}, founderId = null, currentChatUserId = null, selectedProfileId = null, currentPrivateChatId = null, privateMessagesCache = [], privateChatCache = [], pinnedCache = [], currentRoles = [], isFounder = false, isBanned = false, bansCache = new Set();
   const say = t => $('status').textContent = t;
   const show = (id) => ['setup','auth','chat'].forEach(x => $(x).classList.toggle('hidden', x !== id));
   const savedUrl = localStorage.getItem('fess_url');
@@ -114,41 +125,63 @@
 
   const colorMap={white:'#ffffff',red:'#ff5555',orange:'#ff9f43',yellow:'#ffd84d',green:'#50d890',cyan:'#50d9e8',blue:'#7b9cff',purple:'#c18cff',black:'#777777'};
   const badgeLabels={founder:'Основатель 📓',admin:'Администратор 🔴',premium:'Премиум 💎'};
-  function profileBadge(p){ if(!p?.selected_badge) return ''; const b=p.selected_badge; if(!badgeLabels[b]) return ''; const color=b==='founder'?(colorMap[p.founder_badge_color]||'#7b9cff'):b==='admin'?'#ff5555':'#50d9e8'; return `<span class="badge" style="color:${color}">${badgeLabels[b]}</span>`; }
+  function profileBadge(p,userId){
+    const roles=roleCache[userId]||[]; const parts=[];
+    if(userId===founderId) parts.push(`<span class="badge" style="color:${colorMap[p?.founder_badge_color]||'#7b9cff'}">Основатель 📓</span>`);
+    if(roles.includes('admin')) parts.push('<span class="badge" style="color:#ff5555">Администратор 🔴</span>');
+    if(roles.includes('premium')) parts.push('<span class="badge" style="color:#50d9e8">Премиум 💎</span>');
+    if(p?.is_verified) parts.push('<span class="verified-mark" title="Подтверждённый профиль">✓</span>');
+    return parts.join('');
+  }
+  async function fetchUserRoles(ids){
+    const unique=[...new Set((ids||[]).filter(Boolean))];
+    if(!unique.length) return;
+    const {data,error}=await client.from('user_roles').select('user_id,role').in('user_id',unique);
+    if(error) return;
+    unique.forEach(id=>roleCache[id]=[]);
+    (data||[]).forEach(row=>{(roleCache[row.user_id] ||= []).push(row.role);});
+  }
   async function loadPermissions(){
-    const [f,r,b]=await Promise.all([
+    const [f,r,b,settings]=await Promise.all([
       client.rpc('is_founder'),
       client.from('user_roles').select('role').eq('user_id',currentUser.id),
-      client.from('user_bans').select('user_id')
+      client.from('user_bans').select('user_id'),
+      client.from('app_settings').select('founder_id').limit(1).maybeSingle()
     ]);
     isFounder=!!f.data; currentRoles=(r.data||[]).map(x=>x.role); bansCache=new Set((b.data||[]).map(x=>x.user_id)); isBanned=bansCache.has(currentUser.id);
-    $('adminPanel').classList.toggle('hidden',!isFounder);
-    $('profileEditor').dataset.permissions='loaded';
-    const badge=$('badgeChoice');
-    [...badge.options].forEach(o=>{ if(o.value==='founder') o.disabled=!isFounder; if(o.value==='admin') o.disabled=!isFounder&&!currentRoles.includes('admin'); if(o.value==='premium') o.disabled=!isFounder&&!currentRoles.includes('premium'); });
+    founderId=settings.data?.founder_id||'b8314458-ee49-480c-a3b8-c5be116dabbb'; roleCache[currentUser.id]=currentRoles;
     $('founderBadgeColor').disabled=!isFounder;
     $('nicknameColor').disabled=!isFounder&&!currentRoles.includes('premium');
-    if(isFounder) await renderAdminUsers();
-    $('badgeChoice').value=currentProfile?.selected_badge||''; $('nicknameColor').value=currentProfile?.nickname_color||'white'; $('founderBadgeColor').value=currentProfile?.founder_badge_color||'blue';
+    $('nicknameColor').value=currentProfile?.nickname_color||'white'; $('founderBadgeColor').value=currentProfile?.founder_badge_color||'blue';
   }
-  async function renderAdminUsers(){
-    const host=$('adminUsers'); if(!isFounder||!host) return;
-    const {data,error}=await client.from('profiles').select('id,username').order('username').limit(100);
-    if(error){host.textContent='Не удалось загрузить пользователей: '+error.message;return;}
-    host.innerHTML='';
-    for(const u of data||[]){
-      if(u.id===currentUser.id) continue;
-      const wrap=document.createElement('div'); wrap.className='admin-user';
-      const title=document.createElement('div'); title.textContent=u.username||'Участник'; wrap.append(title);
-      const [rolesRes,banRes]=await Promise.all([client.from('user_roles').select('role').eq('user_id',u.id),client.from('user_bans').select('user_id').eq('user_id',u.id).maybeSingle()]);
-      const roles=(rolesRes.data||[]).map(x=>x.role); const banned=!!banRes.data;
-      for(const role of ['admin','premium']){
-        const btn=document.createElement('button'); btn.className='secondary'; btn.textContent=(roles.includes(role)?'Снять ':'Выдать ')+(role==='admin'?'администратора':'премиум');
-        btn.onclick=async()=>{const {error}=await client.rpc('set_user_role',{p_user_id:u.id,p_role:role,p_enabled:!roles.includes(role)});if(error)say(error.message);else{say('Роль обновлена.');await renderAdminUsers();}};wrap.append(btn);
-      }
-      const ban=document.createElement('button'); ban.className='secondary'; ban.textContent=banned?'Разбанить':'Забанить';
-      ban.onclick=async()=>{const {error}=await client.rpc('set_user_ban',{p_user_id:u.id,p_banned:!banned,p_reason:''});if(error)say(error.message);else{say(banned?'Пользователь разбанен.':'Пользователь забанен.');await renderAdminUsers();}};wrap.append(ban); host.append(wrap);
-    }
+  async function refreshSelectedProfile(){
+    if(!selectedProfileId) return;
+    const [profileRes,rolesRes,banRes]=await Promise.all([
+      client.from('profiles').select('*').eq('id',selectedProfileId).maybeSingle(),
+      client.from('user_roles').select('role').eq('user_id',selectedProfileId),
+      client.from('user_bans').select('user_id').eq('user_id',selectedProfileId).maybeSingle()
+    ]);
+    if(profileRes.data){profiles[selectedProfileId]=profileRes.data;if(selectedProfileId===currentUser.id)currentProfile=profileRes.data;}
+    roleCache[selectedProfileId]=(rolesRes.data||[]).map(x=>x.role);
+    if(banRes.data)bansCache.add(selectedProfileId);else bansCache.delete(selectedProfileId);
+    const p=profiles[selectedProfileId]||{};
+    $('viewBadges').innerHTML=profileBadge(p,selectedProfileId);
+    const banned=bansCache.has(selectedProfileId);
+    $('bannedLabel').classList.toggle('hidden',!banned);
+    $('startPrivateChat').classList.toggle('hidden',selectedProfileId===currentUser?.id||banned||isBanned);
+    $('founderControls').classList.toggle('hidden',!isFounder||selectedProfileId===founderId);
+    $('toggleAdmin').textContent=roleCache[selectedProfileId].includes('admin')?'Снять администратора':'Выдать администратора';
+    $('togglePremium').textContent=roleCache[selectedProfileId].includes('premium')?'Снять Premium':'Выдать Premium';
+    $('toggleBan').textContent=banned?'Разблокировать':'Заблокировать';
+    $('toggleVerified').textContent=p.is_verified?'Снять отметку':'Выдать отметку';
+  }
+  async function changeRole(role){
+    if(!isFounder||!selectedProfileId)return;
+    const enabled=!(roleCache[selectedProfileId]||[]).includes(role);
+    const {error}=await client.rpc('set_user_role',{p_user_id:selectedProfileId,p_role:role,p_enabled:enabled});
+    if(error)return say(error.message);
+    say(enabled?'Роль назначена.':'Роль снята.'); await refreshSelectedProfile();
+    renderMessagesCache();
   }
   async function loadPinned(chatId){
     const {data,error}=await client.from('private_pinned_messages').select('message_id').eq('chat_id',chatId);
@@ -219,6 +252,8 @@
         messageCache.push(payload.new);
         renderMessagesCache();
       })
+      .on('postgres_changes',{event:'*',schema:'public',table:'user_roles'},async payload=>{const uid=payload.new?.user_id||payload.old?.user_id;if(uid){delete roleCache[uid];await fetchUserRoles([uid]);}renderMessagesCache();if(selectedProfileId===uid)await refreshSelectedProfile();})
+      .on('postgres_changes',{event:'*',schema:'public',table:'user_bans'},async payload=>{const uid=payload.new?.user_id||payload.old?.user_id;if(uid){if(payload.eventType==='DELETE')bansCache.delete(uid);else bansCache.add(uid);}if(selectedProfileId===uid)await refreshSelectedProfile();})
       .on('postgres_changes',{event:'*',schema:'public',table:'profiles'},payload=>{
         if(payload.eventType==='DELETE' && payload.old?.id) delete profiles[payload.old.id];
         else if(payload.new?.id) profiles[payload.new.id]=payload.new;
@@ -240,7 +275,7 @@
     $('profileName').value=currentProfile?.username || '';
     $('profileBio').value=currentProfile?.bio || '';
     $('avatarPreview').src=currentProfile?.avatar_data || fallbackAvatar;
-    $('badgeChoice').value=currentProfile?.selected_badge||''; $('nicknameColor').value=currentProfile?.nickname_color||'white'; $('founderBadgeColor').value=currentProfile?.founder_badge_color||'blue';
+    $('nicknameColor').value=currentProfile?.nickname_color||'white'; $('founderBadgeColor').value=currentProfile?.founder_badge_color||'blue';
   }
 
   function fileToSmallDataUrl(file) {
@@ -291,8 +326,6 @@
     const {data,error}=await client.from('profiles').upsert(updated,{onConflict:'id'}).select().single();
     if(error) return say('Не удалось сохранить профиль: '+error.message);
     currentProfile=data; profiles[currentUser.id]=data;
-    const badge=$('badgeChoice').value||null;
-    const badgeResult=await client.rpc('select_profile_badge',{p_badge:badge}); if(badgeResult.error) return say(badgeResult.error.message);
     const colorResult=await client.rpc('set_nickname_color',{p_color:$('nicknameColor').value}); if(colorResult.error && (isFounder||currentRoles.includes('premium'))) return say(colorResult.error.message);
     if(isFounder){const founderColor=await client.rpc('set_founder_badge_color',{p_color:$('founderBadgeColor').value});if(founderColor.error)return say(founderColor.error.message);}
     const refreshed=await client.from('profiles').select('*').eq('id',currentUser.id).single(); if(!refreshed.error){currentProfile=refreshed.data;profiles[currentUser.id]=refreshed.data;}
@@ -308,9 +341,8 @@
   let messageCache=[];
   async function fetchProfiles(ids) {
     const unique=[...new Set((ids||[]).filter(Boolean))].filter(id=>!profiles[id]);
-    if(!unique.length) return;
-    const {data,error}=await client.from('profiles').select('*').in('id',unique);
-    if(!error) (data||[]).forEach(p=>profiles[p.id]=p);
+    if(unique.length){const {data,error}=await client.from('profiles').select('*').in('id',unique);if(!error)(data||[]).forEach(p=>profiles[p.id]=p);}
+    await fetchUserRoles(ids);
   }
   function renderMessagesCache() {
     const box=$('messages'); box.innerHTML='';
@@ -388,7 +420,7 @@
     $('viewAvatar').src=p.avatar_data || fallbackAvatar;
     $('viewName').textContent=p.username || 'Участник';
     $('viewBio').textContent=p.bio || 'Описание отсутствует';
-    const targetBanned=bansCache.has(userId); $('bannedLabel').classList.toggle('hidden',!targetBanned); $('startPrivateChat').classList.toggle('hidden',userId===currentUser?.id||targetBanned||isBanned);
+    await refreshSelectedProfile();
     $('profileModal').classList.remove('hidden');
   }
   $('startPrivateChat').onclick=async()=>{
@@ -398,6 +430,25 @@
   };
   $('closeProfile').onclick=()=>$('profileModal').classList.add('hidden');
   $('profileModal').onclick=e=>{if(e.target===$('profileModal')) $('profileModal').classList.add('hidden');};
+  $('toggleAdmin').onclick=()=>changeRole('admin');
+  $('togglePremium').onclick=()=>changeRole('premium');
+  $('toggleBan').onclick=async()=>{
+    if(!isFounder||!selectedProfileId)return;
+    const banned=bansCache.has(selectedProfileId);
+    const {error}=await client.rpc('set_user_ban',{p_user_id:selectedProfileId,p_banned:!banned,p_reason:''});
+    if(error)return say(error.message);
+    say(banned?'Пользователь разблокирован.':'Пользователь заблокирован.');
+    await refreshSelectedProfile();
+  };
+  $('toggleVerified').onclick=async()=>{
+    if(!isFounder||!selectedProfileId)return;
+    const enabled=!(profiles[selectedProfileId]?.is_verified);
+    const {error}=await client.rpc('set_user_verified',{p_user_id:selectedProfileId,p_enabled:enabled});
+    if(error)return say(error.message);
+    say(enabled?'Синяя отметка выдана.':'Синяя отметка снята.');
+    await refreshSelectedProfile();renderMessagesCache();
+  };
+  $('rubyAmount').addEventListener('input',()=>{const n=Number($('rubyAmount').value);$('awardRubies').disabled=!Number.isInteger(n)||n<1||n>10000;});
   function addMessage(m,cache=true) {
     if(cache) messageCache.push(m);
     const box=$('messages'), el=document.createElement('div'); el.className='msg';
@@ -407,7 +458,7 @@
     avatar.style.cursor='pointer'; avatar.title='Открыть профиль'; avatar.onclick=()=>openProfile(m.user_id);
     const name=document.createElement('button'); name.className='who profile-link'; name.type='button'; name.textContent=profile.username || m.username || 'Участник'; name.style.color=colorMap[profile.nickname_color]||'#aebaff'; name.onclick=()=>openProfile(m.user_id);
     const when=document.createElement('span'); when.className='when'; when.textContent=new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(m.created_at));
-    head.append(avatar,name); const badgeHolder=document.createElement('span'); badgeHolder.innerHTML=profileBadge(profile); if(badgeHolder.firstChild)head.append(badgeHolder.firstChild); head.append(when); el.append(head);
+    head.append(avatar,name); const badgeHolder=document.createElement('span'); badgeHolder.innerHTML=profileBadge(profile,m.user_id); while(badgeHolder.firstChild)head.append(badgeHolder.firstChild); head.append(when); el.append(head);
     const body=document.createElement('div'); body.textContent=m.content; el.append(body);
     const actions=document.createElement('div'); actions.className='msg-actions';
     const canDelete=currentChatUserId ? (m.sender_id===currentUser.id||isFounder) : (isFounder||currentRoles.includes('admin'));
@@ -438,7 +489,7 @@
     $('message').value=''; say('');
   };
   $('message').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('send').click();}});
-  $('logout').onclick=async()=>{if(channel) await client.removeChannel(channel);await client.auth.signOut();currentUser=null;currentProfile=null;profiles={};messageCache=[];privateMessagesCache=[];privateChatCache=[];currentChatUserId=null;currentPrivateChatId=null;show('auth');say('Вы вышли из аккаунта.');};
+  $('logout').onclick=async()=>{if(channel) await client.removeChannel(channel);await client.auth.signOut();currentUser=null;currentProfile=null;profiles={};roleCache={};founderId=null;messageCache=[];privateMessagesCache=[];privateChatCache=[];currentChatUserId=null;currentPrivateChatId=null;show('auth');say('Вы вышли из аккаунта.');};
 })();
 </script>
 </body>
